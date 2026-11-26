@@ -2502,3 +2502,93 @@ document.getElementById("btn-exportar-productos")?.addEventListener("click", asy
     btn.disabled = false;
   }
 });
+
+
+// ---------- Reporte de productos vendidos por período ----------
+function datosReporteProductos() {
+  const desde = document.getElementById("rep-desde")?.value;
+  const hasta = document.getElementById("rep-hasta")?.value;
+  const origen = document.getElementById("rep-origen")?.value;
+  if (!desde || !hasta) return { error: "Seleccioná las fechas Desde y Hasta." };
+  const fd = new Date(desde + "T00:00:00");
+  const fh = new Date(hasta + "T23:59:59");
+  const mapa = {};
+  let nPedidos = 0, totalGeneral = 0;
+  pedidosCache.forEach((p) => {
+    const f = p.creadoEn?.toDate ? p.creadoEn.toDate() : p.creadoEn?.seconds ? new Date(p.creadoEn.seconds * 1000) : null;
+    if (!f || f < fd || f > fh) return;
+    if (origen === "web" && p.preventista) return;
+    if (origen === "prev" && !p.preventista) return;
+    nPedidos++;
+    (p.items || []).forEach((it) => {
+      const key = it.productoId || it.nombre;
+      const prod = productosCache.find((x) => x.id === it.productoId);
+      if (!mapa[key]) mapa[key] = { nombre: it.nombre, codigo: prod?.codigo || "", categoria: prod?.categoria || "", cantidad: 0, importe: 0, pedidos: 0 };
+      mapa[key].cantidad += it.cantidad || 0;
+      const imp = it.subtotal != null ? it.subtotal : (it.precioUnitario || 0) * (it.cantidad || 0);
+      mapa[key].importe += imp;
+      mapa[key].pedidos += 1;
+      totalGeneral += imp;
+    });
+  });
+  const filas = Object.values(mapa).sort((a, b) => b.cantidad - a.cantidad);
+  return { filas, nPedidos, totalGeneral, desde, hasta };
+}
+
+function renderReporteProductos() {
+  const el = document.getElementById("rep-contenido");
+  if (!el) return null;
+  const d = datosReporteProductos();
+  if (d.error) { el.innerHTML = `<p class="helper-text">${d.error}</p>`; return null; }
+  if (!d.filas.length) { el.innerHTML = `<p class="helper-text">No hay ventas en ese período.</p>`; return d; }
+  const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  el.innerHTML = `
+    <p class="helper-text" style="margin-top:12px;"><strong>${d.nPedidos}</strong> pedidos · <strong>${d.filas.length}</strong> productos · Total <strong>${fmt.format(d.totalGeneral)}</strong></p>
+    <div style="overflow-x:auto;">
+    <table style="width:100%; border-collapse:collapse; font-size:0.9rem;">
+      <thead><tr style="text-align:left; border-bottom:2px solid var(--border);">
+        <th style="padding:6px;">Producto</th><th style="padding:6px;">Categoría</th>
+        <th style="padding:6px; text-align:right;">Cantidad</th><th style="padding:6px; text-align:right;">Importe</th><th style="padding:6px; text-align:right;">Pedidos</th>
+      </tr></thead>
+      <tbody>${d.filas.map((r) => `<tr style="border-bottom:1px solid var(--border);">
+        <td style="padding:6px;">${esc(r.nombre)}</td><td style="padding:6px;">${esc(r.categoria)}</td>
+        <td style="padding:6px; text-align:right;">${r.cantidad}</td><td style="padding:6px; text-align:right;">${fmt.format(r.importe)}</td><td style="padding:6px; text-align:right;">${r.pedidos}</td></tr>`).join("")}
+      </tbody></table></div>`;
+  return d;
+}
+
+document.getElementById("btn-rep-calcular")?.addEventListener("click", renderReporteProductos);
+
+document.getElementById("btn-rep-excel")?.addEventListener("click", async () => {
+  const d = renderReporteProductos();
+  if (!d || !d.filas.length) return;
+  const btn = document.getElementById("btn-rep-excel");
+  btn.disabled = true;
+  try {
+    const ExcelJS = await cargarExcelJS();
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet("Productos vendidos");
+    ws.columns = [
+      { header: "Código", key: "codigo", width: 14 },
+      { header: "Producto", key: "nombre", width: 40 },
+      { header: "Categoría", key: "categoria", width: 22 },
+      { header: "Cantidad vendida", key: "cantidad", width: 16 },
+      { header: "Importe", key: "importe", width: 16, style: { numFmt: '"$"#,##0.00' } },
+      { header: "Cant. de pedidos", key: "pedidos", width: 16 },
+    ];
+    ws.getRow(1).font = { bold: true };
+    d.filas.forEach((r) => ws.addRow(r));
+    const t = ws.addRow({ nombre: "TOTAL", importe: d.totalGeneral });
+    t.font = { bold: true };
+    t.getCell("importe").numFmt = '"$"#,##0.00';
+    const buffer = await wb.xlsx.writeBuffer();
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+    a.download = `productos-vendidos-${d.desde}_a_${d.hasta}.xlsx`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  } catch (e) {
+    console.error(e);
+    document.getElementById("rep-contenido").insertAdjacentHTML("afterbegin", `<p class="error-text">Error al exportar: ${e.message}</p>`);
+  } finally { btn.disabled = false; }
+});
