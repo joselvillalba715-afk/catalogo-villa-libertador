@@ -1,4 +1,5 @@
 import { firebaseConfig, WHATSAPP_NUMBER, BUSINESS_NAME } from "./firebase-config.js";
+import { textoSeguro } from "./texto-seguro.js";
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
@@ -796,7 +797,7 @@ function renderCarrito() {
   if (descuento > 0 && cuponAplicado) {
     const discountRow = document.createElement("div");
     discountRow.className = "cart-discount-row";
-    discountRow.innerHTML = `<span>Descuento (${cuponAplicado.codigo})</span><span>-${fmt.format(descuento)}</span>`;
+    discountRow.innerHTML = `<span>Descuento (${textoSeguro(cuponAplicado.codigo)})</span><span>-${fmt.format(descuento)}</span>`;
     elCartFooter.appendChild(discountRow);
   }
 
@@ -804,7 +805,7 @@ function renderCarrito() {
   for (const combo of combosAplicados) {
     const comboRow = document.createElement("div");
     comboRow.className = "cart-discount-row cart-combo-row";
-    comboRow.innerHTML = `<span>🎁 ${combo.nombre}${combo.cantCombos > 1 ? ` x${combo.cantCombos}` : ""}</span><span>-${fmt.format(combo.montoDescuento)}</span>`;
+    comboRow.innerHTML = `<span>🎁 ${textoSeguro(combo.nombre)}${combo.cantCombos > 1 ? ` x${combo.cantCombos}` : ""}</span><span>-${fmt.format(combo.montoDescuento)}</span>`;
     elCartFooter.appendChild(comboRow);
   }
 

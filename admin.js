@@ -1,6 +1,7 @@
 import { firebaseConfig } from "./firebase-config.js";
+import { textoSeguro } from "./texto-seguro.js";
 
-import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { initializeApp, deleteApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
   getAuth,
   signInWithEmailAndPassword,
@@ -8,6 +9,8 @@ import {
   onAuthStateChanged,
   signOut,
   sendPasswordResetEmail,
+  setPersistence,
+  inMemoryPersistence,
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   getFirestore,
@@ -30,6 +33,8 @@ import {
   getDownloadURL,
   deleteObject,
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
+
+function fmtCantidad(num) { return Number.isInteger(num) ? String(num) : num.toFixed(1).replace(".", ","); }
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
@@ -580,14 +585,14 @@ function renderPedidos() {
       const pagoDetalle = document.createElement("p");
       pagoDetalle.className = "helper-text";
       pagoDetalle.style.marginBottom = "10px";
-      pagoDetalle.innerHTML = `<strong>Forma de pago:</strong> ${pedido.formaPago}`;
+      pagoDetalle.innerHTML = `<strong>Forma de pago:</strong> ${textoSeguro(pedido.formaPago)}`;
       detail.appendChild(pagoDetalle);
     }
     if (pedido.cuponCodigo && pedido.descuento > 0) {
       const cuponDetalle = document.createElement("p");
       cuponDetalle.className = "helper-text";
       cuponDetalle.style.marginBottom = "10px";
-      cuponDetalle.innerHTML = `<strong>Cupón aplicado:</strong> ${pedido.cuponCodigo} (−${fmt.format(pedido.descuento)})`;
+      cuponDetalle.innerHTML = `<strong>Cupón aplicado:</strong> ${textoSeguro(pedido.cuponCodigo)} (−${fmt.format(pedido.descuento)})`;
       detail.appendChild(cuponDetalle);
     }
     if (pedido.combosAplicados && pedido.combosAplicados.length > 0) {
@@ -596,7 +601,7 @@ function renderPedidos() {
       combosDetalle.style.marginBottom = "10px";
       combosDetalle.innerHTML = `<strong>Combos aplicados:</strong> ${pedido.combosAplicados.map(c => {
         const monto = c.monto ?? c.descuento ?? 0;
-        return isNaN(monto) || monto === 0 ? c.nombre : `${c.nombre} (−${fmt.format(monto)})`;
+        return isNaN(monto) || monto === 0 ? textoSeguro(c.nombre) : `${textoSeguro(c.nombre)} (−${fmt.format(monto)})`;
       }).join(", ")}`;
       detail.appendChild(combosDetalle);
     }
@@ -604,7 +609,7 @@ function renderPedidos() {
       const obsDetalle = document.createElement("p");
       obsDetalle.className = "helper-text";
       obsDetalle.style.marginBottom = "10px";
-      obsDetalle.innerHTML = `<strong>Observaciones:</strong> ${pedido.observaciones}`;
+      obsDetalle.innerHTML = `<strong>Observaciones:</strong> ${textoSeguro(pedido.observaciones)}`;
       detail.appendChild(obsDetalle);
     }
 
@@ -616,7 +621,7 @@ function renderPedidos() {
     const tbody = document.createElement("tbody");
     for (const item of pedido.items || []) {
       const tr = document.createElement("tr");
-      tr.innerHTML = `<td>${item.nombre}</td><td>${item.cantidad}</td><td>${fmt.format(item.precioUnitario)}</td><td>${fmt.format(item.subtotal)}</td>`;
+      tr.innerHTML = `<td>${textoSeguro(item.nombre)}</td><td>${textoSeguro(item.cantidad)}</td><td>${fmt.format(item.precioUnitario)}</td><td>${fmt.format(item.subtotal)}</td>`;
       tbody.appendChild(tr);
     }
     tabla.appendChild(tbody);
@@ -864,11 +869,8 @@ let suscripcionPedidos = null;
 let suscripcionCupones = null;
 
 // Flag para ignorar el onAuthStateChanged durante restauración de sesión
-let ignorarAuthChange = false;
 
 onAuthStateChanged(auth, async (user) => {
-  if (ignorarAuthChange) return; // Ignorar cambios durante restauración de sesión
-
   if (user) {
     // Verificar que el usuario tenga rol "admin" en Firestore
     // Intentar hasta 3 veces con delay para dar tiempo a que Firestore actualice
@@ -1265,7 +1267,7 @@ async function cargarPopup() {
       if (chk) chk.checked = !!datos.activo;
       if (seg) seg.value = datos.segundos || 8;
       if (popupImagenActual && datos.imagenUrl) {
-        popupImagenActual.innerHTML = `Imagen actual: <a href="${datos.imagenUrl}" target="_blank" rel="noopener">ver imagen</a>`;
+        popupImagenActual.innerHTML = `Imagen actual: <a href="${textoSeguro(datos.imagenUrl)}" target="_blank" rel="noopener">ver imagen</a>`;
       }
     }
   } catch (err) { console.error("Error cargando popup:", err); }
@@ -1301,7 +1303,7 @@ if (btnGuardarPopup) {
       await setDoc(doc(db, "configuracion", "popup"), { activo, segundos, imagenUrl }, { merge: true });
 
       if (popupImagenActual && imagenUrl) {
-        popupImagenActual.innerHTML = `Imagen actual: <a href="${imagenUrl}" target="_blank" rel="noopener">ver imagen</a>`;
+        popupImagenActual.innerHTML = `Imagen actual: <a href="${textoSeguro(imagenUrl)}" target="_blank" rel="noopener">ver imagen</a>`;
       }
 
       popupOk.classList.remove("hidden");
@@ -1683,40 +1685,28 @@ document.getElementById("btn-crear-preventista")?.addEventListener("click", asyn
   const nombre = document.getElementById("prev-nuevo-nombre").value.trim();
   const email = document.getElementById("prev-nuevo-email").value.trim().toLowerCase();
   const pass = document.getElementById("prev-nuevo-pass").value;
-  const adminEmail = document.getElementById("admin-confirm-email")?.value.trim();
-  const adminPass = document.getElementById("admin-confirm-pass")?.value;
 
   if (!nombre || !email || !pass) { errorEl.textContent = "Completá todos los campos."; return; }
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { errorEl.textContent = "El email no tiene un formato válido."; return; }
   if (pass.length < 6) { errorEl.textContent = "La contraseña debe tener al menos 6 caracteres."; return; }
-  if (!adminEmail || !adminPass) {
-    errorEl.textContent = "Completá tus credenciales de admin para confirmar.";
-    return;
-  }
 
   const btn = document.getElementById("btn-crear-preventista");
   btn.disabled = true; btn.textContent = "Creando…";
 
+  // La cuenta se crea en una conexión aparte, así la sesión del administrador no cambia.
+  const appAlta = initializeApp(firebaseConfig, `alta-${Date.now()}`);
+  let usuarioCreado = null;
+
   try {
-    // Activar flag para ignorar cambios de auth durante la operación
-    ignorarAuthChange = true;
+    const authAlta = getAuth(appAlta);
+    await setPersistence(authAlta, inMemoryPersistence);
+    usuarioCreado = (await createUserWithEmailAndPassword(authAlta, email, pass)).user;
 
-    // Crear usuario nuevo en Auth (esto cambia la sesión activa)
-    const credencial = await createUserWithEmailAndPassword(auth, email, pass);
-    const uid = credencial.user.uid;
-
-    // Guardar perfil en Firestore con el nuevo uid
-    await setDoc(doc(db, "usuarios", uid), {
+    // El perfil lo guarda el administrador, con su propia sesión.
+    await setDoc(doc(db, "usuarios", usuarioCreado.uid), {
       nombre, email, rol: "preventista", creadoEn: serverTimestamp(),
     });
-
     await setDoc(doc(db, "emailsAutorizados", email), { preventista: true });
-
-    // Restaurar sesión del admin
-    await signInWithEmailAndPassword(auth, adminEmail, adminPass);
-
-    // Desactivar flag DESPUÉS de restaurar sesión
-    ignorarAuthChange = false;
 
     document.getElementById("prev-nuevo-nombre").value = "";
     document.getElementById("prev-nuevo-email").value = "";
@@ -1724,17 +1714,19 @@ document.getElementById("btn-crear-preventista")?.addEventListener("click", asyn
     okEl.classList.remove("hidden");
     setTimeout(() => okEl.classList.add("hidden"), 4000);
   } catch (err) {
-    // Si algo falla, desactivar el flag y manejar el error
-    ignorarAuthChange = false;
     console.error(err);
     if (err.code === "auth/email-already-in-use") {
       errorEl.textContent = "Ya existe una cuenta con ese email.";
-    } else if (err.code === "auth/wrong-password" || err.code === "auth/invalid-credential") {
-      errorEl.textContent = "No se pudo restaurar tu sesión. Ingresá de nuevo al panel.";
     } else {
       errorEl.textContent = `Error: ${err.message}`;
+      // Si la cuenta quedó a medio crear, se deshace para poder reintentar con el mismo email.
+      if (usuarioCreado) {
+        await deleteDoc(doc(db, "usuarios", usuarioCreado.uid)).catch(console.error);
+        await usuarioCreado.delete().catch(console.error);
+      }
     }
   } finally {
+    await deleteApp(appAlta).catch(console.error);
     btn.disabled = false; btn.textContent = "Crear acceso";
   }
 });
@@ -1838,18 +1830,18 @@ function renderPedidosPreventistas() {
     const fecha = pedido.creadoEn?.toDate ? pedido.creadoEn.toDate() : null;
     const fechaStr = fecha ? `${fecha.toLocaleDateString("es-AR")} · ${fecha.toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" })}` : "—";
     const prevNombre = preventistasCache.find(p => p.uid === pedido.preventista)?.nombre || pedido.preventistaNombre || "—";
-    info.innerHTML = `<span class="order-card__datetime">${fechaStr} · 👤 ${prevNombre}</span><span class="order-card__client">${pedido.clienteNombre || "Sin nombre"} · ${pedido.clienteWhatsapp || ""}</span>`;
+    info.innerHTML = `<span class="order-card__datetime">${fechaStr} · 👤 ${textoSeguro(prevNombre)}</span><span class="order-card__client">${textoSeguro(pedido.clienteNombre || "Sin nombre")} · ${textoSeguro(pedido.clienteWhatsapp)}</span>`;
     header.appendChild(info);
     const total = document.createElement("span"); total.className = "order-card__total"; total.textContent = fmt.format(pedido.total || 0); header.appendChild(total);
     const chevron = document.createElement("span"); chevron.className = "order-card__chevron"; chevron.textContent = "▾"; header.appendChild(chevron);
 
     const detail = document.createElement("div"); detail.className = "order-card__detail hidden";
-    if (pedido.formaPago) { const p = document.createElement("p"); p.className = "helper-text"; p.innerHTML = `<strong>Forma de pago:</strong> ${pedido.formaPago}`; detail.appendChild(p); }
-    if (pedido.observaciones) { const p = document.createElement("p"); p.className = "helper-text"; p.innerHTML = `<strong>Observaciones:</strong> ${pedido.observaciones}`; detail.appendChild(p); }
+    if (pedido.formaPago) { const p = document.createElement("p"); p.className = "helper-text"; p.innerHTML = `<strong>Forma de pago:</strong> ${textoSeguro(pedido.formaPago)}`; detail.appendChild(p); }
+    if (pedido.observaciones) { const p = document.createElement("p"); p.className = "helper-text"; p.innerHTML = `<strong>Observaciones:</strong> ${textoSeguro(pedido.observaciones)}`; detail.appendChild(p); }
     const tabla = document.createElement("table"); tabla.className = "order-detail-table";
     tabla.innerHTML = `<thead><tr><th>Producto</th><th>Cant.</th><th>Precio</th><th>Subtotal</th></tr></thead>`;
     const tbody = document.createElement("tbody");
-    (pedido.items || []).forEach(it => { const tr = document.createElement("tr"); tr.innerHTML = `<td>${it.nombre}</td><td>${it.cantidad}</td><td>${fmt.format(it.precioUnitario)}</td><td>${fmt.format(it.subtotal)}</td>`; tbody.appendChild(tr); });
+    (pedido.items || []).forEach(it => { const tr = document.createElement("tr"); tr.innerHTML = `<td>${textoSeguro(it.nombre)}</td><td>${textoSeguro(it.cantidad)}</td><td>${fmt.format(it.precioUnitario)}</td><td>${fmt.format(it.subtotal)}</td>`; tbody.appendChild(tr); });
     tabla.appendChild(tbody); detail.appendChild(tabla);
 
     const acciones = document.createElement("div"); acciones.style.cssText = "display:flex; gap:8px; margin-top:10px;";
@@ -2335,7 +2327,7 @@ function calcularResumenVentas() {
           ? `Cobertura: ${obj.producto} (mín. ${obj.clientesMin || 1} clientes)`
           : (TIPOS_OBJETIVO[obj.tipo] || obj.tipo);
         filaObj.innerHTML = `
-          <span>${labelTipo}</span>
+          <span>${textoSeguro(labelTipo)}</span>
           <span>${actual} / ${obj.meta} ${cumple ? "✓" : ""}</span>
           <span style="color:${cumple ? "#2d7a4f" : "var(--muted)"};">${pct}% → ${fmt.format(comisionObj)}</span>
         `;
@@ -2357,7 +2349,7 @@ function calcularResumenVentas() {
       topProductos.forEach(([nombre, cant]) => {
         const row = document.createElement("div");
         row.style.cssText = "display:flex; justify-content:space-between; font-size:0.78rem; padding:3px 0; border-bottom:1px solid var(--border);";
-        row.innerHTML = `<span>${nombre}</span><span>${fmtCantidad(cant)} unid.</span>`;
+        row.innerHTML = `<span>${textoSeguro(nombre)}</span><span>${fmtCantidad(cant)} unid.</span>`;
         seccion.appendChild(row);
       });
     }
