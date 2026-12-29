@@ -9,3 +9,7 @@ export const firebaseConfig = {
 
 export const WHATSAPP_NUMBER = "5493517509439";
 export const BUSINESS_NAME = "Distribuidora Villa Libertador";
+
+// true: precios, ofertas, combos y pedidos solo con una cuenta asignada a un cliente.
+// Activarlo recién cuando estén publicados el sistema de gestión y sus reglas.
+export const PRECIOS_SOLO_CLIENTES = false;

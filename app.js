@@ -1,4 +1,4 @@
-import { firebaseConfig, WHATSAPP_NUMBER, BUSINESS_NAME } from "./firebase-config.js";
+import { firebaseConfig, WHATSAPP_NUMBER, BUSINESS_NAME, PRECIOS_SOLO_CLIENTES } from "./firebase-config.js";
 import { textoSeguro } from "./texto-seguro.js";
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
@@ -15,6 +15,12 @@ import {
 
 const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);
+
+// Con PRECIOS_SOLO_CLIENTES, quien no tiene una cuenta asignada recibe solo el catálogo sin precios.
+let verPrecios = !PRECIOS_SOLO_CLIENTES;
+let cuentaCliente = null;
+let abrirIngreso = () => {};
+let suscripciones = [];
 
 const elEstado = document.getElementById("estado");
 const elCatalogo = document.getElementById("catalogo");
@@ -147,7 +153,7 @@ onSnapshot(doc(db, "configuracion", "catalogo"), (snap) => {
 let todosLosCombos = [];
 const cantidadCombosSeleccionados = new Map(); // comboId → cantidad elegida
 
-onSnapshot(collection(db, "combos"), (snapshot) => {
+const seguirCombos = () => onSnapshot(collection(db, "combos"), (snapshot) => {
   todosLosCombos = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
   renderSeccionCombos();
   if (elCartBackdrop && !elCartBackdrop.classList.contains("hidden")) {
@@ -480,7 +486,7 @@ function renderCarrusel(productos) {
     const precio = document.createElement("p");
     precio.className = "destacado-card__precio";
     precio.textContent = fmt.format(precioMostrar);
-    info.appendChild(precio);
+    if (verPrecios) info.appendChild(precio);
 
     if (p.promo && p.promoTexto) {
       const promo = document.createElement("p");
@@ -512,7 +518,7 @@ function renderCarrusel(productos) {
 let todosLosCupones = [];
 let cuponAplicado = null;
 
-onSnapshot(collection(db, "cupones"), (snapshot) => {
+const seguirCupones = () => onSnapshot(collection(db, "cupones"), (snapshot) => {
   todosLosCupones = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
   if (cuponAplicado && !validarCupon(cuponAplicado.codigo).ok) quitarCupon();
 });
@@ -709,6 +715,7 @@ if (elFormDatosCliente) {
         descuentoCombos: totalDescuentoCombos(),
         total: totalConDescuento(),
         observaciones: observaciones || "",
+        ...(cuentaCliente && { clienteId: cuentaCliente.clienteId }),
         creadoEn: serverTimestamp(),
       });
 
@@ -976,7 +983,8 @@ function renderCard(p) {
   // Precio tachado solo cuando tiene promo real, no por escalones de volumen
   if (p.promo && p.precioPromo != null && p.enStock !== false) { const oldPrice = document.createElement("span"); oldPrice.className = "product-card__price--old"; oldPrice.textContent = fmt.format(p.precio); priceRow.appendChild(oldPrice); }
   const priceEl = document.createElement("span"); priceEl.className = "product-card__price"; priceEl.textContent = fmt.format(precioBase); priceRow.appendChild(priceEl);
-  metaWrap.appendChild(priceRow); body.appendChild(metaWrap);
+  if (verPrecios) metaWrap.appendChild(priceRow);
+  body.appendChild(metaWrap);
   if (p.promo && p.promoTexto && p.enStock !== false) { const promoText = document.createElement("p"); promoText.className = "product-card__promo-text"; promoText.textContent = p.promoTexto; metaWrap.appendChild(promoText); }
   if (p.fraccionable && p.enStock !== false) { const aviso = document.createElement("p"); aviso.className = "product-card__fraccionable-text"; aviso.textContent = "Se puede pedir por mitad (ej: 2 y media)"; metaWrap.appendChild(aviso); }
 
@@ -1002,6 +1010,8 @@ function renderCard(p) {
   if (p.enStock === false) {
     const badge = document.createElement("span"); badge.className = "product-card__stock-badge"; badge.textContent = "Sin stock"; body.appendChild(badge);
     const btn = document.createElement("button"); btn.type = "button"; btn.className = "btn-order btn-order--disabled"; btn.textContent = "No disponible"; btn.disabled = true; body.appendChild(btn);
+  } else if (!verPrecios) {
+    const btn = document.createElement("button"); btn.type = "button"; btn.className = "btn-add"; btn.textContent = "Ver precio"; btn.addEventListener("click", () => abrirIngreso()); body.appendChild(btn);
   } else {
     const controls = document.createElement("div"); controls.className = "product-card__controls";
 
@@ -1123,8 +1133,9 @@ function actualizarControlesCard(controls, p, priceEl) {
 }
 
 const productosQuery = query(collection(db, "productos"), orderBy("categoria"), orderBy("orden"));
-onSnapshot(productosQuery, (snapshot) => {
+const seguirProductos = () => onSnapshot(verPrecios ? productosQuery : collection(db, "catalogo_publico"), (snapshot) => {
   todosLosProductos = snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
+  if (!verPrecios) todosLosProductos.sort((a, b) => (a.categoria || "").localeCompare(b.categoria || "") || (a.orden || 0) - (b.orden || 0));
   if (elEstado) elEstado.classList.add("hidden");
   renderNavCategorias(todosLosProductos);
   renderCarrusel(todosLosProductos);
@@ -1142,7 +1153,7 @@ onSnapshot(productosQuery, (snapshot) => {
 // ============================================================
 let popupTimer = null;
 
-onSnapshot(doc(db, "configuracion", "popup"), (snap) => {
+const seguirPopup = () => onSnapshot(doc(db, "configuracion", "popup"), (snap) => {
   if (!snap.exists()) return;
   const datos = snap.data();
   if (!datos.activo || !datos.imagenUrl) return;
@@ -1185,3 +1196,47 @@ onSnapshot(doc(db, "configuracion", "popup"), (snap) => {
     }
   };
 });
+
+// ============================================================
+// QUÉ SE MUESTRA SEGÚN LA CUENTA
+// ============================================================
+function seguirDatos() {
+  suscripciones.forEach((dejar) => dejar());
+  todosLosProductos = []; todosLosCombos = []; todosLosCupones = [];
+  if (!verPrecios) {
+    // No queda ningún precio guardado en el navegador de quien no tiene acceso.
+    vaciarCarrito();
+    if (popupTimer) clearTimeout(popupTimer);
+    document.getElementById("promo-popup-backdrop")?.classList.add("hidden");
+    document.getElementById("promo-popup-img")?.removeAttribute("src");
+    document.getElementById("combos-lista")?.replaceChildren();
+    document.getElementById("cupon-mensaje")?.replaceChildren();
+    document.getElementById("cupon-aplicado-texto")?.replaceChildren();
+    elFormDatosCliente?.reset();
+    elCartBackdrop?.classList.add("hidden");
+  }
+  elCartFloat?.classList.toggle("hidden", !verPrecios);
+  renderSeccionCombos();
+  suscripciones = verPrecios ? [seguirProductos(), seguirCombos(), seguirCupones(), seguirPopup()] : [seguirProductos()];
+}
+
+if (!PRECIOS_SOLO_CLIENTES) {
+  seguirDatos();
+} else {
+  elCartFloat?.classList.add("hidden");
+  import("./cuenta.js").then(({ iniciarCuenta }) => {
+    abrirIngreso = iniciarCuenta(app, db, waLinkGeneral(), (cuenta) => {
+      verPrecios = !!cuenta;
+      cuentaCliente = cuenta;
+      if (cuenta) {
+        document.getElementById("cliente-nombre").value ||= cuenta.nombre || "";
+        document.getElementById("cliente-whatsapp").value ||= cuenta.telefono || "";
+      }
+      seguirDatos();
+    }).abrir;
+  }).catch((error) => {
+    console.error(error);
+    verPrecios = false;
+    seguirDatos();
+  });
+}

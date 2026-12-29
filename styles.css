@@ -1229,3 +1229,18 @@ main { max-width: 1100px; margin: 0 auto; padding: 20px 20px 100px; }
 .combo-card__stepper .qty-stepper {
   border-color: var(--primary);
 }
+
+/* Cuenta de cliente */
+.cuenta-barra { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: center; padding: 10px 16px; background: var(--accent-soft); color: var(--ink); font-weight: 600; font-size: 0.92rem; }
+.cuenta-barra__acciones { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.cuenta-barra a.btn { text-decoration: none; }
+.cuenta-barra .btn { padding: 8px 16px; }
+.cuenta-dialogo { width: min(400px, calc(100vw - 32px)); border: 0; border-radius: 14px; padding: 22px; color: var(--ink); background: var(--surface); }
+.cuenta-dialogo::backdrop { background: rgba(32, 35, 31, 0.55); }
+.cuenta-dialogo__cabecera { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 8px; }
+.cuenta-dialogo h2 { margin: 0; font-size: 1.3rem; }
+.cuenta-dialogo form { display: grid; gap: 12px; margin-top: 14px; }
+.cuenta-campo { display: grid; gap: 4px; font-weight: 600; font-size: 0.88rem; }
+.cuenta-campo input { font: inherit; font-size: 16px; font-weight: 400; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; width: 100%; }
+.cuenta-dialogo__otros { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 12px; }
+.cuenta-enlace { background: none; border: 0; padding: 8px 0; color: var(--primary); text-decoration: underline; font: inherit; cursor: pointer; }
