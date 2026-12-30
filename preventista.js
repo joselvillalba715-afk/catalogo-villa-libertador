@@ -137,6 +137,10 @@ function crearStepper(valorInicial, onChange, paso = 1, minimoVal = null) {
 }
 
 // ── Render carrito ──
+// Productos del pedido que se quedaron sin stock o ya no están en el catálogo.
+const sinStock = (id) => todosLosProductos.length > 0 && !todosLosProductos.some((p) => p.id === id && p.enStock !== false);
+const hayAgotados = () => Object.keys(carrito).some(sinStock);
+
 function renderCarrito() {
   const elItems = document.getElementById("prev-cart-items");
   const elFooter = document.getElementById("prev-cart-footer");
@@ -154,6 +158,7 @@ function renderCarrito() {
     const info = document.createElement("div"); info.className = "cart-item__info";
     const name = document.createElement("p"); name.className = "cart-item__name"; name.textContent = it.nombre; info.appendChild(name);
     const price = document.createElement("p"); price.className = "cart-item__price"; price.textContent = `${fmt.format(it.precioUnitario)} c/u`; info.appendChild(price);
+    if (sinStock(id)) { const aviso = document.createElement("p"); aviso.className = "cart-item__sin-stock"; aviso.textContent = "Sin stock. Quitalo para enviar el pedido."; info.appendChild(aviso); }
     const minimo = it.fraccionable ? 0.5 : 1;
     info.appendChild(crearStepper(it.cantidad, (nuevaCantidad) => {
       const productoCompleto = todosLosProductos.find(p => p.id === id);
@@ -250,6 +255,7 @@ document.getElementById("prev-form-datos").addEventListener("submit", async (e) 
   if (!fechaEntrega) {
     errEl.textContent = "Seleccioná la fecha de entrega."; return;
   }
+  if (hayAgotados()) { mostrarVistaItems(); renderCarrito(); return; }
   const btnConfirmar = document.getElementById("prev-btn-confirmar");
   btnConfirmar.disabled = true; btnConfirmar.textContent = "Guardando…";
   try {
@@ -259,6 +265,7 @@ document.getElementById("prev-form-datos").addEventListener("submit", async (e) 
     }));
     await addDoc(collection(db, "pedidos"), {
       clienteNombre, clienteWhatsapp, formaPago, items,
+      ...(clienteSeleccionado.id && { clienteId: clienteSeleccionado.id }),
       subtotal: totalCarrito(), total: totalCarrito(),
       observaciones: observaciones || "",
       fechaEntrega: fechaEntrega || "",
@@ -571,7 +578,9 @@ function renderSeccionCombos() {
     progresoTexto.textContent = completo ? `✓ Combo completo — descuento de ${fmt.format(montoDesc)} aplicado` : `${itemsEnCarrito} de ${productos.length} productos en tu carrito`;
     progreso.appendChild(progresoTexto); card.appendChild(progreso);
 
-    if (!completo) {
+    if (productos.some(({ productoId }) => sinStock(productoId))) {
+      const aviso = document.createElement("p"); aviso.className = "cart-item__sin-stock"; aviso.textContent = "Sin stock por ahora"; card.appendChild(aviso);
+    } else if (!completo) {
       const qtyWrap = document.createElement("div"); qtyWrap.className = "combo-card__qty-wrap";
       const labelQty = document.createElement("span"); labelQty.className = "combo-card__qty-label"; labelQty.textContent = "¿Cuántos combos querés?"; qtyWrap.appendChild(labelQty);
       const stepperCombo = crearStepper(1, null, 1, 1); stepperCombo.classList.add("combo-card__stepper"); qtyWrap.appendChild(stepperCombo);
@@ -725,6 +734,7 @@ function iniciarApp() {
     renderNavCategorias(todosLosProductos);
     renderSeccionCombos();
     aplicarFiltros();
+    if (!document.getElementById("prev-cart-backdrop").classList.contains("hidden")) renderCarrito();
   });
 
   // Suscripción a combos

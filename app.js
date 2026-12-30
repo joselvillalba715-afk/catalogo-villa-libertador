@@ -372,7 +372,9 @@ function renderSeccionCombos() {
     card.appendChild(progreso);
 
     // Selector de cantidad de combos + botón agregar
-    if (!completo) {
+    if (productos.some(({ productoId }) => sinStock(productoId))) {
+      const aviso = document.createElement("p"); aviso.className = "cart-item__sin-stock"; aviso.textContent = "Sin stock por ahora"; card.appendChild(aviso);
+    } else if (!completo) {
       const comboQtyWrap = document.createElement("div");
       comboQtyWrap.className = "combo-card__qty-wrap";
 
@@ -689,6 +691,7 @@ if (elFormDatosCliente) {
       elDatosClienteError.textContent = "Completá tu nombre, tu número de WhatsApp y la forma de pago.";
       return;
     }
+    if (hayAgotados()) { mostrarVistaItems(); renderCarrito(); return; }
     const items = Object.entries(carrito).map(([id, it]) => ({ productoId: id, nombre: it.nombre, cantidad: it.cantidad, precioUnitario: it.precioUnitario, subtotal: it.precioUnitario * it.cantidad }));
     const descuento = calcularDescuento();
 
@@ -741,6 +744,10 @@ if (elFormDatosCliente) {
   });
 }
 
+// Productos del pedido que se quedaron sin stock o ya no están en el catálogo.
+const sinStock = (id) => todosLosProductos.length > 0 && !todosLosProductos.some((p) => p.id === id && p.enStock !== false);
+const hayAgotados = () => Object.keys(carrito).some(sinStock);
+
 function renderCarrito() {
   const items = Object.entries(carrito);
   renderBloqueCupon();
@@ -761,6 +768,7 @@ function renderCarrito() {
     const info = document.createElement("div"); info.className = "cart-item__info";
     const name = document.createElement("p"); name.className = "cart-item__name"; name.textContent = it.nombre; info.appendChild(name);
     const price = document.createElement("p"); price.className = "cart-item__price"; price.textContent = `${fmt.format(it.precioUnitario)} c/u`; info.appendChild(price);
+    if (sinStock(id)) { const aviso = document.createElement("p"); aviso.className = "cart-item__sin-stock"; aviso.textContent = "Sin stock. Quitalo para enviar el pedido."; info.appendChild(aviso); }
 
     // Obtener mínimo del producto para respetarlo en el carrito
     const productoCompleto = todosLosProductos.find((p) => p.id === id);
@@ -1141,6 +1149,7 @@ const seguirProductos = () => onSnapshot(verPrecios ? productosQuery : collectio
   renderCarrusel(todosLosProductos);
   renderSeccionCombos();
   aplicarFiltros();
+  if (elCartBackdrop && !elCartBackdrop.classList.contains("hidden")) renderCarrito();
 }, (error) => {
   console.error(error);
   if (elEstado) { elEstado.textContent = "No se pudo cargar el catálogo. Revisá la configuración de Firebase."; elEstado.classList.remove("hidden"); }

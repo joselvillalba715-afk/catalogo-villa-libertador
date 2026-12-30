@@ -1244,3 +1244,5 @@ main { max-width: 1100px; margin: 0 auto; padding: 20px 20px 100px; }
 .cuenta-campo input { font: inherit; font-size: 16px; font-weight: 400; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; width: 100%; }
 .cuenta-dialogo__otros { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 12px; }
 .cuenta-enlace { background: none; border: 0; padding: 8px 0; color: var(--primary); text-decoration: underline; font: inherit; cursor: pointer; }
+
+.cart-item__sin-stock { font-size: 0.82rem; font-weight: 600; color: #a32a22; margin: 4px 0; }
