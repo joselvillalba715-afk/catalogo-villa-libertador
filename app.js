@@ -1142,7 +1142,7 @@ function actualizarControlesCard(controls, p, priceEl) {
 
 const productosQuery = query(collection(db, "productos"), orderBy("categoria"), orderBy("orden"));
 const seguirProductos = () => onSnapshot(verPrecios ? productosQuery : collection(db, "catalogo_publico"), (snapshot) => {
-  todosLosProductos = snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() })).filter((p) => !p.deshabilitado);
+  todosLosProductos = snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() })).filter((p) => !p.deshabilitado && p.publicado !== false);
   if (!verPrecios) todosLosProductos.sort((a, b) => (a.categoria || "").localeCompare(b.categoria || "") || (a.orden || 0) - (b.orden || 0));
   if (elEstado) elEstado.classList.add("hidden");
   renderNavCategorias(todosLosProductos);
