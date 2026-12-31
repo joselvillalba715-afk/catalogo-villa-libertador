@@ -729,7 +729,7 @@ function iniciarApp() {
   // Suscripción a productos
   const productosQuery = query(collection(db, "productos"), orderBy("categoria"), orderBy("orden"));
   onSnapshot(productosQuery, (snapshot) => {
-    todosLosProductos = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
+    todosLosProductos = snapshot.docs.map(d => ({ id: d.id, ...d.data() })).filter(p => !p.deshabilitado);
     document.getElementById("prev-estado")?.classList.add("hidden");
     renderNavCategorias(todosLosProductos);
     renderSeccionCombos();
