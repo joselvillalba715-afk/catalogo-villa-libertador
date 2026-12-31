@@ -1,4 +1,5 @@
 import { firebaseConfig, WHATSAPP_NUMBER, BUSINESS_NAME } from "./firebase-config.js";
+import { textoSeguro } from "./texto-seguro.js";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
   getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut,
@@ -136,6 +137,10 @@ function crearStepper(valorInicial, onChange, paso = 1, minimoVal = null) {
 }
 
 // ── Render carrito ──
+// Productos del pedido que se quedaron sin stock o ya no están en el catálogo.
+const sinStock = (id) => todosLosProductos.length > 0 && !todosLosProductos.some((p) => p.id === id && p.enStock !== false);
+const hayAgotados = () => Object.keys(carrito).some(sinStock);
+
 function renderCarrito() {
   const elItems = document.getElementById("prev-cart-items");
   const elFooter = document.getElementById("prev-cart-footer");
@@ -153,6 +158,7 @@ function renderCarrito() {
     const info = document.createElement("div"); info.className = "cart-item__info";
     const name = document.createElement("p"); name.className = "cart-item__name"; name.textContent = it.nombre; info.appendChild(name);
     const price = document.createElement("p"); price.className = "cart-item__price"; price.textContent = `${fmt.format(it.precioUnitario)} c/u`; info.appendChild(price);
+    if (sinStock(id)) { const aviso = document.createElement("p"); aviso.className = "cart-item__sin-stock"; aviso.textContent = "Sin stock. Quitalo para enviar el pedido."; info.appendChild(aviso); }
     const minimo = it.fraccionable ? 0.5 : 1;
     info.appendChild(crearStepper(it.cantidad, (nuevaCantidad) => {
       const productoCompleto = todosLosProductos.find(p => p.id === id);
@@ -249,6 +255,7 @@ document.getElementById("prev-form-datos").addEventListener("submit", async (e) 
   if (!fechaEntrega) {
     errEl.textContent = "Seleccioná la fecha de entrega."; return;
   }
+  if (hayAgotados()) { mostrarVistaItems(); renderCarrito(); return; }
   const btnConfirmar = document.getElementById("prev-btn-confirmar");
   btnConfirmar.disabled = true; btnConfirmar.textContent = "Guardando…";
   try {
@@ -258,6 +265,7 @@ document.getElementById("prev-form-datos").addEventListener("submit", async (e) 
     }));
     await addDoc(collection(db, "pedidos"), {
       clienteNombre, clienteWhatsapp, formaPago, items,
+      ...(clienteSeleccionado.id && { clienteId: clienteSeleccionado.id }),
       subtotal: totalCarrito(), total: totalCarrito(),
       observaciones: observaciones || "",
       fechaEntrega: fechaEntrega || "",
@@ -570,7 +578,9 @@ function renderSeccionCombos() {
     progresoTexto.textContent = completo ? `✓ Combo completo — descuento de ${fmt.format(montoDesc)} aplicado` : `${itemsEnCarrito} de ${productos.length} productos en tu carrito`;
     progreso.appendChild(progresoTexto); card.appendChild(progreso);
 
-    if (!completo) {
+    if (productos.some(({ productoId }) => sinStock(productoId))) {
+      const aviso = document.createElement("p"); aviso.className = "cart-item__sin-stock"; aviso.textContent = "Sin stock por ahora"; card.appendChild(aviso);
+    } else if (!completo) {
       const qtyWrap = document.createElement("div"); qtyWrap.className = "combo-card__qty-wrap";
       const labelQty = document.createElement("span"); labelQty.className = "combo-card__qty-label"; labelQty.textContent = "¿Cuántos combos querés?"; qtyWrap.appendChild(labelQty);
       const stepperCombo = crearStepper(1, null, 1, 1); stepperCombo.classList.add("combo-card__stepper"); qtyWrap.appendChild(stepperCombo);
@@ -639,7 +649,7 @@ function renderResumen() {
   document.getElementById("prev-stats").innerHTML = `
     <div class="prev-stat"><div class="prev-stat__valor">${filtrados.length}</div><div class="prev-stat__label">Pedidos tomados</div></div>
     <div class="prev-stat"><div class="prev-stat__valor">${fmt.format(totalVendido)}</div><div class="prev-stat__label">Total vendido</div></div>
-    <div class="prev-stat"><div class="prev-stat__valor">${topProducto ? topProducto[0].split(" ").slice(0, 2).join(" ") : "—"}</div><div class="prev-stat__label">Producto más pedido</div></div>
+    <div class="prev-stat"><div class="prev-stat__valor">${topProducto ? textoSeguro(topProducto[0].split(" ").slice(0, 2).join(" ")) : "—"}</div><div class="prev-stat__label">Producto más pedido</div></div>
   `;
 
   // Lista de pedidos
@@ -654,7 +664,7 @@ function renderResumen() {
     const info = document.createElement("div"); info.className = "order-card__header-info";
     const fecha = pedido.creadoEn?.toDate ? pedido.creadoEn.toDate() : null;
     const fechaStr = fecha ? `${fecha.toLocaleDateString("es-AR")} · ${fecha.toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" })}` : "—";
-    info.innerHTML = `<span class="order-card__datetime">${fechaStr}</span><span class="order-card__client">${pedido.clienteNombre || "Sin nombre"} · ${pedido.clienteWhatsapp || ""}</span>`;
+    info.innerHTML = `<span class="order-card__datetime">${fechaStr}</span><span class="order-card__client">${textoSeguro(pedido.clienteNombre || "Sin nombre")} · ${textoSeguro(pedido.clienteWhatsapp)}</span>`;
     header.appendChild(info);
     const total = document.createElement("span"); total.className = "order-card__total"; total.textContent = fmt.format(pedido.total || 0); header.appendChild(total);
     const chevron = document.createElement("span"); chevron.className = "order-card__chevron"; chevron.textContent = "▾"; header.appendChild(chevron);
@@ -665,7 +675,7 @@ function renderResumen() {
     const tbody = document.createElement("tbody");
     (pedido.items || []).forEach(it => {
       const tr = document.createElement("tr");
-      tr.innerHTML = `<td>${it.nombre}</td><td>${it.cantidad}</td><td>${fmt.format(it.precioUnitario)}</td><td>${fmt.format(it.subtotal)}</td>`;
+      tr.innerHTML = `<td>${textoSeguro(it.nombre)}</td><td>${textoSeguro(it.cantidad)}</td><td>${fmt.format(it.precioUnitario)}</td><td>${fmt.format(it.subtotal)}</td>`;
       tbody.appendChild(tr);
     });
     tabla.appendChild(tbody); detail.appendChild(tabla);
@@ -719,11 +729,12 @@ function iniciarApp() {
   // Suscripción a productos
   const productosQuery = query(collection(db, "productos"), orderBy("categoria"), orderBy("orden"));
   onSnapshot(productosQuery, (snapshot) => {
-    todosLosProductos = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
+    todosLosProductos = snapshot.docs.map(d => ({ id: d.id, ...d.data() })).filter(p => !p.deshabilitado && p.publicado !== false);
     document.getElementById("prev-estado")?.classList.add("hidden");
     renderNavCategorias(todosLosProductos);
     renderSeccionCombos();
     aplicarFiltros();
+    if (!document.getElementById("prev-cart-backdrop").classList.contains("hidden")) renderCarrito();
   });
 
   // Suscripción a combos
@@ -825,7 +836,7 @@ document.getElementById("prev-buscar-cliente")?.addEventListener("input", (e) =>
   filtrados.forEach(cliente => {
     const item = document.createElement("div");
     item.style.cssText = "padding:10px 14px; cursor:pointer; border-bottom:1px solid var(--border); font-size:0.85rem;";
-    item.innerHTML = `<strong>${cliente.nombre}</strong><br><span style="color:var(--muted); font-size:0.75rem;">${cliente.direccion || ""} · Tel: ${cliente.telefono || "—"}</span>`;
+    item.innerHTML = `<strong>${textoSeguro(cliente.nombre)}</strong><br><span style="color:var(--muted); font-size:0.75rem;">${textoSeguro(cliente.direccion)} · Tel: ${textoSeguro(cliente.telefono || "—")}</span>`;
     item.addEventListener("mousedown", (ev) => { ev.preventDefault(); mostrarClienteSeleccionado(cliente); });
     item.addEventListener("touchstart", (ev) => { ev.preventDefault(); mostrarClienteSeleccionado(cliente); });
     sugerencias.appendChild(item);
@@ -971,9 +982,9 @@ function renderAgendaHoy() {
     const info = document.createElement("div");
     info.style.flex = "1";
     info.innerHTML = `
-      <p class="agenda-cliente-nombre">${c.nombre}</p>
-      <p class="agenda-cliente-sub">${c.direccion || ""} ${c.telefono ? "· " + c.telefono : ""}</p>
-      ${excepHoy ? `<p style="font-size:0.72rem; color:#1a3a6b; margin:2px 0 0;">📌 Visita especial${excepHoy.nota ? ": " + excepHoy.nota : ""}</p>` : ""}
+      <p class="agenda-cliente-nombre">${textoSeguro(c.nombre)}</p>
+      <p class="agenda-cliente-sub">${textoSeguro(c.direccion)} ${c.telefono ? "· " + textoSeguro(c.telefono) : ""}</p>
+      ${excepHoy ? `<p style="font-size:0.72rem; color:#1a3a6b; margin:2px 0 0;">📌 Visita especial${excepHoy.nota ? ": " + textoSeguro(excepHoy.nota) : ""}</p>` : ""}
     `;
     card.appendChild(info);
 
@@ -1057,8 +1068,8 @@ function renderAgendaSemana() {
         row.style.marginBottom = "6px";
         row.innerHTML = `
           <div class="agenda-cliente-info">
-            <p class="agenda-cliente-nombre">${c.nombre}</p>
-            <p class="agenda-cliente-sub">${c.direccion || ""}${c.telefono ? " · " + c.telefono : ""}</p>
+            <p class="agenda-cliente-nombre">${textoSeguro(c.nombre)}</p>
+            <p class="agenda-cliente-sub">${textoSeguro(c.direccion)}${c.telefono ? " · " + textoSeguro(c.telefono) : ""}</p>
           </div>
         `;
         seccion.appendChild(row);
@@ -1087,7 +1098,7 @@ function renderAgendaAsignar() {
 
     const info = document.createElement("div");
     info.className = "agenda-cliente-info";
-    info.innerHTML = `<p class="agenda-cliente-nombre">${c.nombre}</p><p class="agenda-cliente-sub">${c.direccion || ""}</p>`;
+    info.innerHTML = `<p class="agenda-cliente-nombre">${textoSeguro(c.nombre)}</p><p class="agenda-cliente-sub">${textoSeguro(c.direccion)}</p>`;
     row.appendChild(info);
 
     const controles = document.createElement("div");
@@ -1188,8 +1199,8 @@ async function renderInactivos() {
     card.className = "agenda-inactivo-card";
     card.innerHTML = `
       <div style="flex:1;">
-        <p style="font-weight:700; font-size:0.88rem; margin:0 0 2px;">${c.nombre}</p>
-        <p style="font-size:0.75rem; color:var(--muted); margin:0;">${c.direccion || ""} ${c.telefono ? "· " + c.telefono : ""}</p>
+        <p style="font-weight:700; font-size:0.88rem; margin:0 0 2px;">${textoSeguro(c.nombre)}</p>
+        <p style="font-size:0.75rem; color:var(--muted); margin:0;">${textoSeguro(c.direccion)} ${c.telefono ? "· " + textoSeguro(c.telefono) : ""}</p>
         <p style="font-size:0.75rem; color:#b8860b; margin:2px 0 0;">
           ${c.ultimaCompra ? `Última compra: ${c.ultimaCompra.toLocaleDateString("es-AR")}` : "Sin compras registradas desde el catálogo"}
         </p>
@@ -1295,7 +1306,7 @@ async function renderObjetivosPreventista() {
     const header = document.createElement("div");
     header.style.cssText = "margin-bottom:16px; padding-bottom:12px; border-bottom:1px solid var(--border);";
     header.innerHTML = `
-      <p style="font-weight:700; font-size:0.95rem; margin:0 0 4px; color:#1a3a6b;">${objetivo.periodoNombre || "Período actual"}</p>
+      <p style="font-weight:700; font-size:0.95rem; margin:0 0 4px; color:#1a3a6b;">${textoSeguro(objetivo.periodoNombre || "Período actual")}</p>
       <p style="font-size:0.78rem; color:var(--muted); margin:0;">
         ${new Date(objetivo.desde + "T12:00:00").toLocaleDateString("es-AR", { day:"2-digit", month:"long" })} 
         al 
